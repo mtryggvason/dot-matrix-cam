@@ -96,12 +96,25 @@ impl DotMatrixApp {
 }
 
 impl DotMatrixApp {
-    /// Floating shutter button in the top-right corner, plus a short message under it.
-    fn screenshot_button(&mut self, ctx: &egui::Context) {
+    /// Floating shutter button plus a short message next to it. On desktop it sits in the
+    /// top-right corner; on mobile (`shelf_height` is set) it sits bottom-right, just above
+    /// the shelf, so it rides up and down with it.
+    fn screenshot_button(&mut self, ctx: &egui::Context, shelf_height: Option<f32>) {
         let now = ctx.input(|i| i.time);
+        // Where the button goes, and where the toast goes (under it on desktop, above it on mobile).
+        let (button_anchor, toast_anchor) = match shelf_height {
+            Some(h) => (
+                (egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -(h + 16.0))),
+                (egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -(h + 72.0))),
+            ),
+            None => (
+                (egui::Align2::RIGHT_TOP, egui::vec2(-16.0, 16.0)),
+                (egui::Align2::RIGHT_TOP, egui::vec2(-16.0, 72.0)),
+            ),
+        };
         egui::Area::new(egui::Id::unique("screenshot_button"))
             .order(egui::Order::Foreground)
-            .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-16.0, 16.0))
+            .anchor(button_anchor.0, button_anchor.1)
             .show(ctx, |ui| {
                 if ui::shutter_button(ui, self.out_size.is_some()).clicked() {
                     let message = self.save_screenshot();
@@ -118,7 +131,7 @@ impl DotMatrixApp {
             } else {
                 egui::Area::new(egui::Id::unique("screenshot_toast"))
                     .order(egui::Order::Foreground)
-                    .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-16.0, 72.0))
+                    .anchor(toast_anchor.0, toast_anchor.1)
                     .show(ctx, |ui| ui::toast(ui, message));
             }
         }
@@ -164,7 +177,8 @@ impl DotMatrixApp {
 
     /// Phone / narrow window: the video fills the whole screen, and the controls
     /// float over it in a shelf pinned to the bottom (like CSS `position: absolute; bottom: 0`).
-    fn mobile_layout(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, status: &str) {
+    /// Returns the shelf's current height so other overlays can sit above it.
+    fn mobile_layout(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, status: &str) -> f32 {
         // 1. Full-screen video, cropped to fill (like CSS `object-fit: cover`).
         let screen = ctx.viewport_rect();
         let painter = ui.painter();
@@ -199,6 +213,7 @@ impl DotMatrixApp {
                         }
                     });
             });
+        height
     }
 }
 
@@ -219,12 +234,13 @@ impl eframe::App for DotMatrixApp {
 
         let status = self.source.status();
         // egui rebuilds the layout every frame, so "responsive" is just an `if`.
-        if ui.available_width() < NARROW_WIDTH {
-            self.mobile_layout(ui, &ctx, &status);
+        let shelf_height = if ui.available_width() < NARROW_WIDTH {
+            Some(self.mobile_layout(ui, &ctx, &status))
         } else {
             self.desktop_layout(ui, &status);
-        }
-        self.screenshot_button(&ctx);
+            None
+        };
+        self.screenshot_button(&ctx, shelf_height);
 
         ctx.request_repaint();
     }
